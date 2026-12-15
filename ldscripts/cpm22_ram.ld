@@ -5,10 +5,11 @@
  * Z80 64 KB bank (MBASE = 0x80): 0x800000 - 0x80FFFF.
  *
  * - .text.startup runs in ADL=1 at 0x810000 (SmartCable entry point),
- *   disables WDT, sets MBASE=0x80 and SPS, and jumps via jp.sis into
- *   Z80 mode at 0xEA00 (60K CP/M 2.2 BIOS).
- * - .text.z80, .rodata, .data, .bss have VMA in 0xEA00..0xFFFF (16-bit Z80)
- *   and LMA at 0x80EA00..0x80FFFF so SmartCable loads them directly into RAM.
+ *   backups CCP+BDOS to 0x811000, sets MBASE=0x80 and SPS, and jumps via
+ *   jp.sis into Z80 mode at BOOT (0xEA00).
+ * - .text.cpm22 (CCP + BDOS) has VMA 0xD400..0xE9FF, LMA 0x80D400..0x80E9FF.
+ * - .text.bios.jump + .text.z80 + .rodata + .data + .bss have VMA 0xEA00..0xFFFF
+ *   and LMA 0x80EA00..0x80FFFF.
  */
 
 OUTPUT_FORMAT("elf32-ez80")
@@ -29,8 +30,14 @@ SECTIONS
     . = ALIGN(4);
   } > LOAD_RAM_HIGH
 
+  .text.cpm22 0xD400 : AT(0x80D400)
+  {
+    *(.text.cpm22*)
+  }
+
   .text.z80 0xEA00 : AT(0x80EA00)
   {
+    *(.text.bios.jump*)
     *(.text.z80*)
     *(.text*)
   }
@@ -56,5 +63,7 @@ SECTIONS
     ASSERT(. <= 0x10000, "BIOS + SD driver exceeded 64 KB Z80 bank");
   }
 
-  __z80_stack_top = 0xEA00;
+  __z80_stack_top = 0x0100;
+  __adl_stack_top = 0x81FFFC;
+  __ccp_backup_addr = 0x811000;
 }
