@@ -56,5 +56,5 @@ SECTIONS
     ASSERT(. <= 0x10000, "BIOS + SD driver exceeded 64 KB Z80 bank");
   }
 
-  __z80_stack_top = 0x0100;
+  __z80_stack_top = 0xEA00;
 }

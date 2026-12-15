@@ -29,17 +29,5 @@ _start:
 
 	/* Set 16-bit Z80 stack pointer (SPS) and enter Z80 mode */
 	ld.sis	sp, __z80_stack_top
-	jp.sis	bios_boot_stub
+	jp.sis	phase1_smoke_test
 	.size	_start, .-_start
-
-	.section .text.z80,"ax",@progbits
-	.assume	adl=0
-	.globl	bios_boot_stub
-	.type	bios_boot_stub, @function
-bios_boot_stub:
-	call	sd_gpio_init
-	call	sd_init_card
-.Lhalt:
-	halt
-	jr	.Lhalt
-	.size	bios_boot_stub, .-bios_boot_stub
