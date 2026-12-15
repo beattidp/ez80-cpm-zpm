@@ -86,7 +86,7 @@ phase1_smoke_test:
 	jr	z, .Lre_read
 	cp	'R'
 	jr	z, .Lre_read
-	cp	'\r'
+	cp	0x0D
 	jr	nz, .Lecho_char
 	call	uart0_crlf
 	jr	.Lecho_loop

@@ -163,9 +163,9 @@ uart0_puts:
 	.globl	uart0_crlf
 	.type	uart0_crlf, @function
 uart0_crlf:
-	ld	a, '\r'
+	ld	a, 0x0D
 	call	uart0_putc
-	ld	a, '\n'
+	ld	a, 0x0A
 	jp	uart0_putc
 	.size	uart0_crlf, .-uart0_crlf
 
