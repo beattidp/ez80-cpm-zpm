@@ -14,3 +14,6 @@
    - Set `__z80_stack_top = 0xEA00` in `ldscripts/cpm22_ram.ld` and updated `src80/boot/startup.s` to jump via `jp.sis phase1_smoke_test`.
 4. **Verified Build:**
    - `pio run` succeeded (`0.66 s`): `2879` text, `0` data, `582` bss (`3461` bytes total), entry point `0x810000`, `.bss` ending at `0xF771`.
+5. **Live Hardware Test (`ez80f91_zdots` via SmartCable + `/dev/ttyUSB0` at 115200 8N1):**
+   - `pio run -t upload` succeeded (`2.49 s`, entry `0x810000`).
+   - UART0 console on `/dev/ttyUSB0` (`FT232R USB UART`) responded to `'r'` with `Read LBA 0 OK:` and hex dump of bytes `0x000..0x03F` and `0x1F0..0x1FF`, and echoed `OK\r` cleanly.
