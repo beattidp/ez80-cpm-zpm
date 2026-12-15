@@ -245,13 +245,8 @@ ensure_host_sector:
 calc_rec_ptr:
 	ld	a, (seksec)
 	and	0x03
-	rrca				/* bits 1..0 -> bits 7..6, bit 0 -> bit 7 of next? */
-	/* Easier: A * 128 -> HL */
 	ld	h, 0
 	ld	l, a
-	/* Actually (A & 3): 0->0, 1->0x80, 2->0x100, 3->0x180 */
-	/* After rrca: 0->0x00, 1->0x80, 2->0x01? No, 2>>1=1! */
-	/* Just shift HL left 7 times or use 16-bit add: */
 	add	hl, hl			/* *2 */
 	add	hl, hl			/* *4 */
 	add	hl, hl			/* *8 */
