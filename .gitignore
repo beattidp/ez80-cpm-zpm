@@ -3,3 +3,5 @@ _notes.txt
 __pycache__/
 *.pyc
 .pytest_cache/
+disk/
+*.img

@@ -13,7 +13,10 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 import struct
-from typing import Dict, Iterable, List, Tuple
+import subprocess
+import tempfile
+from typing import Dict, Iterable, List, Optional, Tuple
+import zlib
 
 
 SECTOR_SIZE = 512
@@ -21,6 +24,7 @@ RECORD_SIZE = 128
 DIR_ENTRY_SIZE = 32
 EMPTY_BYTE = 0xE5
 MBR_SIGNATURE = b"\x55\xAA"
+BOOT_MAGIC = b"EZ80CPM2"
 
 
 @dataclass(frozen=True)
@@ -263,14 +267,56 @@ class CpmFilesystem:
         return bytes(out)
 
 
+class BootImagePacker:
+    """Packs an eZ80 CP/M 2.2 ELF into LBA 1..N sectors for Flash bootstrap."""
+
+    @staticmethod
+    def _extract_sections(elf_path: Path, sections: Tuple[str, ...]) -> bytes:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_bin = Path(tmpdir) / "sec.bin"
+            cmd = ["ez80-elf-objcopy", "-O", "binary"]
+            for sec in sections:
+                cmd.extend(["-j", sec])
+            cmd.extend([str(elf_path), str(out_bin)])
+            subprocess.run(cmd, check=True)
+            return out_bin.read_bytes()
+
+    @staticmethod
+    def _pad_sectors(data: bytes) -> Tuple[bytes, int]:
+        rem = len(data) % SECTOR_SIZE
+        padded = data if rem == 0 else data + b"\x00" * (SECTOR_SIZE - rem)
+        return padded, len(padded) // SECTOR_SIZE
+
+    def pack_elf(self, elf_path: Path) -> bytes:
+        """Return contiguous 512-byte sectors starting at LBA 1 (header + stub + CP/M)."""
+        stub_raw = self._extract_sections(elf_path, (".text.startup",))
+        cpm_raw = self._extract_sections(elf_path, (".text.cpm22", ".text.z80", ".rodata"))
+
+        stub_padded, stub_secs = self._pad_sectors(stub_raw)
+        cpm_padded, cpm_secs = self._pad_sectors(cpm_raw)
+        crc32 = zlib.crc32(cpm_raw) & 0xFFFFFFFF
+
+        header = bytearray(SECTOR_SIZE)
+        header[0:8] = BOOT_MAGIC
+        header[8] = stub_secs
+        header[9] = 0
+        struct.pack_into("<HI", header, 10, cpm_secs, crc32)
+        return bytes(header) + stub_padded + cpm_padded
+
+
 class SdImageBuilder:
     """Builds a complete MBR-partitioned SD card image for eZ80F91 CP/M 2.2."""
 
     def __init__(self, drives: Tuple[DriveSpec, ...] = DEFAULT_DRIVES) -> None:
         self.drives = drives
 
-    def build(self, output_path: Path, a_drive_files: Iterable[Path] = ()) -> Path:
-        """Write MBR + formatted A:-D: slices to output_path."""
+    def build(
+        self,
+        output_path: Path,
+        a_drive_files: Iterable[Path] = (),
+        boot_elf: Optional[Path] = None,
+    ) -> Path:
+        """Write MBR + optional boot image (LBA 1..N) + formatted A:-D: slices."""
         last_drv = max(self.drives, key=lambda d: d.lba_base + d.total_sd_sectors)
         total_sectors = last_drv.lba_base + last_drv.total_sd_sectors
         image = bytearray(total_sectors * SECTOR_SIZE)
@@ -294,6 +340,13 @@ class SdImageBuilder:
         )
         image[0x1FE:0x200] = MBR_SIGNATURE
 
+        if boot_elf is not None and boot_elf.exists():
+            boot_blob = BootImagePacker().pack_elf(boot_elf)
+            max_boot_bytes = (self.drives[0].lba_base - 1) * SECTOR_SIZE
+            if len(boot_blob) > max_boot_bytes:
+                raise ValueError("Boot image exceeds reserved pre-partition space")
+            image[SECTOR_SIZE : SECTOR_SIZE + len(boot_blob)] = boot_blob
+
         for spec in self.drives:
             fs = CpmFilesystem(spec)
             fs.format()
@@ -314,15 +367,34 @@ class SdImageBuilder:
         output_path.write_bytes(image)
         return output_path
 
+    def put_file(self, image_path: Path, drive_letter: str, host_file: Path) -> None:
+        """Inject a host file into an existing SD image on the specified drive."""
+        spec = next(d for d in self.drives if d.letter == drive_letter.upper())
+        raw = bytearray(image_path.read_bytes())
+        start = spec.lba_base * SECTOR_SIZE
+        end = start + spec.total_sd_sectors * SECTOR_SIZE
+        fs = CpmFilesystem(spec, raw[start:end])
+        fs.write_file(host_file.name, host_file.read_bytes())
+        raw[start:end] = fs.data
+        image_path.write_bytes(raw)
+
+    def list_drive(self, image_path: Path, drive_letter: str) -> List[str]:
+        """List files on the specified drive inside an existing SD image."""
+        spec = next(d for d in self.drives if d.letter == drive_letter.upper())
+        raw = bytearray(image_path.read_bytes())
+        start = spec.lba_base * SECTOR_SIZE
+        end = start + spec.total_sd_sectors * SECTOR_SIZE
+        return CpmFilesystem(spec, raw[start:end]).list_files()
+
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build eZ80F91 CP/M 2.2 SD card image")
+    parser = argparse.ArgumentParser(description="Build or update eZ80F91 CP/M 2.2 SD card image")
     parser.add_argument(
         "-o",
         "--output",
         type=Path,
-        default=Path("cpm22_sd.img"),
-        help="Output SD card image path",
+        default=Path("disk/cpm22_sd.img"),
+        help="SD card image path",
     )
     parser.add_argument(
         "--oem-dir",
@@ -330,13 +402,40 @@ def main() -> None:
         default=Path("doc/reference/cpm2-binary/xerox-1800"),
         help="Directory of CP/M .COM/.ASM files to populate A:",
     )
+    parser.add_argument(
+        "--boot-elf",
+        type=Path,
+        default=Path(".pio/build/ez80f91_cpm22_ram/program.elf"),
+        help="CP/M 2.2 ELF to pack at LBA 1..N for Flash bootstrap",
+    )
+    parser.add_argument(
+        "--put",
+        nargs=2,
+        metavar=("DRIVE", "FILE"),
+        help="Inject FILE into existing image on DRIVE (e.g. --put A MYPROG.COM)",
+    )
+    parser.add_argument(
+        "--ls",
+        metavar="DRIVE",
+        help="List files on DRIVE inside existing image (e.g. --ls A)",
+    )
     args = parser.parse_args()
+
+    builder = SdImageBuilder()
+    if args.put:
+        drv, fpath = args.put[0], Path(args.put[1])
+        builder.put_file(args.output, drv, fpath)
+        print(f"Injected {fpath.name} onto {drv.upper()}: in {args.output}")
+        return
+    if args.ls:
+        files = builder.list_drive(args.output, args.ls)
+        print(f"{args.ls.upper()}: ({len(files)} files): " + ", ".join(files))
+        return
 
     a_files = sorted(
         p for p in args.oem_dir.iterdir() if p.is_file() and p.suffix.upper() in {".COM", ".ASM"}
     )
-    builder = SdImageBuilder()
-    out = builder.build(args.output, a_drive_files=a_files)
+    out = builder.build(args.output, a_drive_files=a_files, boot_elf=args.boot_elf)
     print(f"Built {out} ({out.stat().st_size // (1024 * 1024)} MiB) with {len(a_files)} files on A:")
 
 

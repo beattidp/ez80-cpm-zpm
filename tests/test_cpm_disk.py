@@ -8,6 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from cpm_disk import (  # noqa: E402
+    BOOT_MAGIC,
     DEFAULT_DRIVES,
     MBR_SIGNATURE,
     SECTOR_SIZE,
@@ -61,3 +62,20 @@ def test_sd_image_builder_populates_mbr_and_drives(tmp_path):
         sl = bytearray(raw[spec.lba_base * SECTOR_SIZE : (spec.lba_base + spec.total_sd_sectors) * SECTOR_SIZE])
         fs = CpmFilesystem(spec, sl)
         assert "README.TXT" in fs.list_files()
+
+
+def test_boot_image_packer_and_put_file(tmp_path):
+    elf_path = REPO_ROOT / ".pio/build/ez80f91_cpm22_ram/program.elf"
+    assert elf_path.exists()
+
+    img_path = tmp_path / "boot_sd.img"
+    builder = SdImageBuilder()
+    builder.build(img_path, boot_elf=elf_path)
+
+    raw = img_path.read_bytes()
+    assert raw[SECTOR_SIZE : SECTOR_SIZE + 8] == BOOT_MAGIC
+
+    extra = tmp_path / "HELLO.COM"
+    extra.write_bytes(b"\xC3\x00\x00")
+    builder.put_file(img_path, "B", extra)
+    assert "HELLO.COM" in builder.list_drive(img_path, "B")

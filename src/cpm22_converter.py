@@ -159,6 +159,9 @@ class Z80ToGasConverter:
 
         # Fix leaked 8080 'M' memory operand (e.g., "ADD A,M" -> "ADD A,(HL)")
         rest = self._M_OPERAND_RE.sub(r"\1(HL)\2", rest)
+        # Use uppercase drive letter at CCP prompt (matching OEM CPM.SYS)
+        if rest == "ADD\tA,'a'":
+            rest = "ADD\tA,'A'"
         rest = self._convert_hex_outside_quotes(rest)
 
         return f"{label_prefix}\t{rest}" if label_prefix else f"\t{rest}"
