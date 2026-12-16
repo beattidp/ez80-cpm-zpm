@@ -73,3 +73,16 @@ Because `ADL = 1` mode uses a **24-bit `PC` and 24-bit `SPL`** that are complete
    - Mixed-mode `CALL.LIL` / `RET.L` / `SPL` / `SPS` stack-frame and interrupt behavior.
 3. **Zilog *eZ80F91 Product Specification* (`PS0270`)**:
    - On-chip RTC register definitions (only needed if implementing CP/M 3 `TIME` in Phase D).
+
+---
+
+## 5. ZCPR / Z-System Roadmap
+
+**ZCPR** (*Z80 Command Processor Replacement*) replaces the **CCP** (command shell) without modifying BDOS or BIOS, adding `DU:`/`DIR:` navigation (e.g., `A1:`), `.COM` search paths, multi-command lines (`;`), flow control (`IF`/`ELSE`/`FI`), and (in ZCPR3) full Z-System buffers.
+
+- **CP/M 2.2 Track:**
+  - **ZCPR1 / ZCPR2:** Drop-in 2 KB (`0x0800`) replacement at `0xD400–0xDBFF` with zero changes to BDOS, BIOS, or `WBOOT` restore.
+  - **ZCPR3 / ZCPR3.3 / ZCPR3.4:** Uses the 2 KB CPR slot plus ~1–2 KB of external Z3 buffers (`ENV`, `NDR`, Path, Message, Wheel Byte), fitting at 58K (or 60K+ once `sd4bit_lowlevel.s` moves to `ADL = 1`).
+- **CP/M 3 / ZPM3 Track (Recommended):**
+  - `Ho-Ro/ZPM3` includes built-in ZCPR3 hooks (`setz3.com`, `autotog.com`, `clrhist.com`).
+  - **Z3PLUS** (ZCPR3 for CP/M Plus / ZPM3) layers cleanly on top of banked ZPM3 while preserving a ~56–60 KB TPA.
