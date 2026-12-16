@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 disk/
 *.img
+notes.md
+doc/reference/cpm2-binary/
+doc/reference/cpm2-asm/
