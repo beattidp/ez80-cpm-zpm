@@ -107,6 +107,9 @@ bios_conin:
 	jr	z, bios_conin
 	in0	a, (UART0_RBR)
 	and	0x7F
+	cp	0x7F
+	ret	nz
+	ld	a, 0x08
 	ret
 	.size	bios_conin, .-bios_conin
 

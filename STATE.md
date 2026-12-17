@@ -1,27 +1,25 @@
 # Project State — `ez80-cpm-zpm`
 
 ## Current Goal
-Test Phase 5 standalone on-chip Flash bootstrap (`[env:ez80f91_flash_boot]`) on `ez80f91_zdots` hardware, then add a target-side serial transfer utility (e.g. XMODEM/HEX receiver) and proceed to Phase 6 (CP/M 3 / ZPM3 / ZCPR).
+Begin Phase 6 (CP/M 3 / ZPM3 / ZCPR port using ADL-assisted banked memory `0x80`–`0x87`, per `doc/plans/2026-12-15_cpm3_zpm3_port_proposal.md`).
 
 ## Completed Recently
-- **Phase 4 (`v0.1-cpm22-ram`, `c694788`):** Verified full live 60K CP/M 2.2 on `ez80f91_zdots` (`A:`–`D:`, `DIR`, `STAT`, `TYPE`, `PIP`, `ERA`, `WBOOT`).
-- **Phase 5 (`ca4a438`):** Fixed uppercase `A>` prompt, added `[env:ez80f91_flash_boot]` (`ldscripts/flash_boot.ld`, `flash_start.s`, `flash_boot.s`), and added `BootImagePacker` + `--put`/`--ls` to `src/cpm_disk.py` (`11/11` pytest passing; `disk/cpm22_sd.img` built with `"EZ80CPM2"` boot header).
-- **Docs & Repo Prep (`3bed5e4`):** Updated `.gitignore` (`notes.md`, `doc/reference/cpm2-binary/`, `doc/reference/cpm2-asm/`), wrote `README.md` and preliminary `doc/user-guide.md`.
-- **CP/M 3 / ZPM3 / ZCPR Proposal (`526ca3e`, `e3f92f7`):** Documented ADL-assisted banked memory architecture (`0x80`–`0x87`), `Ho-Ro/{CPM3,ZPM3}` documentation audit, and ZCPR / Z-System roadmap in `doc/plans/2026-12-15_cpm3_zpm3_port_proposal.md`.
+- **Phase 5 Verified (`v0.2-cpm22-flash-xmodem`):** Confirmed standalone on-chip Flash bootstrap on `ez80f91_zdots` (missing-SD prompt + retry + boot to `A>`).
+- **Backspace Fix:** Translated `0x7F` (DEL) -> `0x08` (BS) in `src80/bios/uart0.s` (`bios_conin`), rebuilt both PlatformIO environments and `disk/cpm22_sd.img`.
+- **Host & Target XMODEM Serial Transfer:** Added strict 8080 `src80/cpm_tools/xmodem.asm` (`XMODEM.COM` assembled/linked natively via `ASM` + `LOAD` on CP/M) and stdlib-only `src/cpm_xfer.py` + `tests/test_cpm_xfer.py` (`18/18` pytest passing). Live-verified round-trip binary transfers, transferred 9 `MBASIC`/`Turbo Pascal` files to `C:`, and persisted `XMODEM.ASM`/`XMODEM.COM` + `C:` files in `disk/cpm22_sd.img`.
+- **User Guide:** Added Section 5 (Serial File Transfer) to `doc/user-guide.md`.
 
 ## In Progress / Blockers
-- None; ready to push to GitHub and test Phase 5 on hardware.
+- None (ready to review commit log & push `v0.2-cpm22-flash-xmodem`, then start Phase 6 CP/M 3 / ZPM3).
 
 ## Exact Next Step
-Write updated `disk/cpm22_sd.img` to the SD card, run `pio run -e ez80f91_flash_boot -t upload`, and verify standalone boot to `A>` (plus missing-SD error prompt).
+Review `git log` and push `main` + `v0.2-cpm22-flash-xmodem` if desired, then begin Phase 6A (non-banked CP/M 3 BIOS bring-up per `doc/plans/2026-12-15_cpm3_zpm3_port_proposal.md`).
 
 ## Active Files
-- `platformio.ini`
-- `ldscripts/flash_boot.ld`
-- `src80/flash_boot/flash_start.s`
-- `src80/flash_boot/flash_boot.s`
-- `src/cpm_disk.py`
-- `README.md`
+- `src80/bios/uart0.s`
+- `src80/cpm_tools/xmodem.asm`
+- `src/cpm_xfer.py`
+- `tests/test_cpm_xfer.py`
 - `doc/user-guide.md`
 - `doc/plans/2026-12-15_cpm3_zpm3_port_proposal.md`
 - `STATE.md`

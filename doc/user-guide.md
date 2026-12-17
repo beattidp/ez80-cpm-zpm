@@ -56,7 +56,32 @@
 
 ---
 
-## 5. Multi-DPB Drive Layout (`A:`–`D:`)
+## 5. Serial File Transfer (Host `cpm_xfer.py` & Target `XMODEM.COM`)
+
+`src/cpm_xfer.py` (Python 3 stdlib only, no `pyserial` required) and `src80/cpm_tools/xmodem.asm` (`XMODEM.COM`) provide 8-bit clean XMODEM Checksum (128-byte) file transfer over UART0 (`/dev/ttyUSB0`, 115200 8N1).
+
+- **Prerequisites:** Close any interactive serial monitor (`pio device monitor`, `minicom`, `picocom`) before running `cpm_xfer.py` so `/dev/ttyUSB0` is free.
+- **Bootstrap `XMODEM.COM` on a fresh CP/M disk:**
+  ```bash
+  python src/cpm_xfer.py type-file src80/cpm_tools/xmodem.asm XMODEM.ASM
+  python src/cpm_xfer.py cmd "ASM XMODEM"
+  python src/cpm_xfer.py cmd "LOAD XMODEM"
+  ```
+- **Host-side automated commands** (`-p /dev/ttyUSB0 -b 115200` by default):
+  ```bash
+  python src/cpm_xfer.py cmd "DIR C:"
+  python src/cpm_xfer.py send local_prog.com --remote C:PROG.COM
+  python src/cpm_xfer.py recv local_copy.com --remote C:PROG.COM
+  ```
+- **Target-side standalone commands** (for use with `minicom`, `picocom`, or `lrzsz` `sx`/`rx`):
+  ```text
+  A>XMODEM R C:PROG.COM
+  A>XMODEM S C:PROG.COM
+  ```
+
+---
+
+## 6. Multi-DPB Drive Layout (`A:`–`D:`)
 
 Drives are defined with `DISKDEF_DPH`, `DISKDEF_DPB`, and `DISKDEF_GEOM` macros in `src80/bios/diskdef.inc` and `src80/bios/diskdef.s`:
 
@@ -69,7 +94,7 @@ Drives are defined with `DISKDEF_DPH`, `DISKDEF_DPB`, and `DISKDEF_GEOM` macros 
 
 ---
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 - **`SD init failed (0x03)`:** Check 3.3 V `VDD`, `GND`, and `CMD`/`SCLK` wiring.
 - **Nibble slips / `No file` on dense directories:** Ensure a 0.1 µF decoupling capacitor is installed across `VDD`/`GND` at the SD socket and a 33–100 Ω series resistor is on `SCLK` (`PB4`).
