@@ -88,6 +88,8 @@ Two `256 KiB` drives (`0x080000–0x0BFFFF` and `0x0C0000–0x0FFFFF`) with `BLS
 
 ## 5. Proposed LS-DOS 6.2 Geometry (`0x004000–0x07FFFF`, 496 KiB)
 
+> **Scope Note:** Aside from this shared Flash map planning, all LS-DOS 6.2 work (`ez80-elf-as` porting, DCT driver, and boot image tooling) is maintained in the sibling repository `../Anz1-LS-DOS/`. A handoff summary is recorded in `../Anz1-LS-DOS/STATE.md`.
+
 LS-DOS 6.2 natively uses **256-byte sectors**, mapping **1:1** to M25PE80 pages with zero deblocking.
 
 - **Option A — Single `496 KiB` Hard/Solid-State DCT Drive `:0` (Recommended):**
