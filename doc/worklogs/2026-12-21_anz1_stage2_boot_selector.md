@@ -32,7 +32,14 @@ Tagged Milestone 1 (`v0.3-anz1-cpm22-ram` on `1fcf3aa`) and implemented Mileston
   - `anz1_rev1_cpm22_ram`: SUCCESS (`RAM 459 B`, `Flash 163 B`)
   - `anz1_rev1_stage2`: SUCCESS (`RAM 528 B`, `Flash 690 B`, `2048 B` = `8` pages padded)
 - **Tests:** `pytest -v` → **24 passed** in 1.60s.
-- **Live Hardware Upload:** `pio run -e anz1_rev1_stage2 -t upload` → **SUCCESS** (`entry=0x000100`, `2.14s`). Automated serial capture skipped because the user's `screen` session (PID `241545`) holds `/dev/ttyUSB3` open.
+- **Live Hardware Verification (`/dev/ttyUSB3` @ `38400 8N1` via ZDI):**
+  - First interactive capture caught a real bug in `stage2_main.s`: `uart0_crlf` clobbered `A` (`0x0A`) right before key dispatch (`cp '1'`/`'2'`/`'D'`/`'T'`/`'S'`). Fixed with `push af` / `pop af` around echo + CRLF.
+  - Second interactive capture verified on silicon:
+    - Banner & default config fallback: `Anz1 Multi-OS Boot Manager v0.1` / `No valid boot config at 0x007F00 (using defaults).`
+    - `d` toggled `Default: CP/M 2.2` → `Default: LS-DOS 6.2`
+    - `2` reported `No LS-DOS image at 0x008000.` and returned to menu
+    - `1` reported `No valid EZ80CPM2 image at 0x080000.` and returned to menu
+  - Regenerated `disk/anz1_flash_1m.bin` with the fixed Stage-2 ELF.
 
 ## Next Step
 

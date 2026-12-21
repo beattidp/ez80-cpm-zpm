@@ -139,8 +139,10 @@ stage2_main:
 	jr	nc, .Lkey_uc
 	sub	a, 0x20
 .Lkey_uc:
+	push	af
 	call	uart0_putc
 	call	uart0_crlf
+	pop	af
 
 	cp	'1'
 	jr	z, .Ldo_cpm
