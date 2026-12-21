@@ -32,7 +32,7 @@
 	.equ	UART_LSR_DR,		0x01
 	.equ	UART_LSR_THRE,		0x20
 
-	/* 50,000,000 / (16 * 115200) = 27.13 -> 27 (0x1B) */
+	/* Default: 50,000,000 / (16 * 115200) = 27.13 -> 27 (0x1B) */
 	.equ	UART0_BRG_115200,	27
 
 	.section .text.z80,"ax",@progbits
@@ -45,6 +45,19 @@
 	.globl	uart0_init
 	.type	uart0_init, @function
 uart0_init:
+	ld	a, UART0_BRG_115200
+	/* fall through to uart0_init_brg */
+	.size	uart0_init, .-uart0_init
+
+/* ============================================================================
+ * uart0_init_brg: Initialize PD0/PD1 alternate function and UART0 8N1
+ *   Inputs:  A = BRG low divisor (BRG_H = 0), e.g. 27 (115200@50MHz), 32 (38400@19.6608MHz)
+ *   Clobbers: A, B
+ * ============================================================================ */
+	.globl	uart0_init_brg
+	.type	uart0_init_brg, @function
+uart0_init_brg:
+	ld	b, a
 	/* Mode 7 alternate function: DR=0, DDR=1, ALT1=0, ALT2=1 on bits 0..1 */
 	in0	a, (PD_DR)
 	and	0xFC
@@ -65,7 +78,7 @@ uart0_init:
 	/* Program Baud Rate Generator (DLAB = 1) */
 	ld	a, UART_LCTL_DLAB
 	out0	(UART0_LCTL), a
-	ld	a, UART0_BRG_115200
+	ld	a, b
 	out0	(UART0_BRG_L), a
 	xor	a, a
 	out0	(UART0_BRG_H), a
@@ -79,7 +92,7 @@ uart0_init:
 	out0	(UART0_IER), a
 	out0	(UART0_MCTL), a
 	ret
-	.size	uart0_init, .-uart0_init
+	.size	uart0_init_brg, .-uart0_init_brg
 
 /* ============================================================================
  * bios_const: CP/M BIOS CONST — Console status
