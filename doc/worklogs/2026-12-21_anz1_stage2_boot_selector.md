@@ -41,6 +41,14 @@ Tagged Milestone 1 (`v0.3-anz1-cpm22-ram` on `1fcf3aa`) and implemented Mileston
     - `1` reported `No valid EZ80CPM2 image at 0x080000.` and returned to menu
   - Regenerated `disk/anz1_flash_1m.bin` with the fixed Stage-2 ELF.
 
+## M25PE80 Flash Programming (Digilent JTAG-HS2, 2 MHz DSPI)
+
+- **Probe:** `JEDEC ID (0x9F): 20 80 14`, `Status (0x05): 0x00` (`Detected: M25PE80`)
+- **Regions written and verified byte-for-byte from `disk/anz1_flash_1m.bin`:**
+  - `0x000000–0x0008FF` (`2,304 B`): Stage-1 `bootsector.bin` (patched: `8` pages → `0x0100`) + Stage-2 (`8` pages)
+  - `0x007F00–0x007FFF` (`256 B`): Boot Config Page (`"AZ1B"`, default CP/M 2.2, 3s timeout, `UART0_BRG_L=32`)
+  - `0x080000–0x0FFFFF` (`524,288 B`): CP/M 2.2 `A:` (`EZ80CPM2` + 13 OEM files) + `B:` (`README.TXT`)
+
 ## Next Step
 
-Confirm the interactive Stage-2 menu on the open `screen` console (`/dev/ttyUSB3`), then flash `disk/anz1_flash_1m.bin` to the `M25PE80` via Digilent JTAG-HS2 (`../xilinx-XC9572XL/src/spi_prog.py`) for autonomous cold boot.
+Power off, remove `J11`, restore `J6` (`1–3` and `2–4` for Serial Flash `U11`), park `P11` (`1–2`), and power on to verify autonomous cold boot: `eZ80F93` trampoline → CPLD `boot0.s` → Stage-1 → Stage-2 menu → CP/M 2.2 `A>`.
