@@ -3,7 +3,7 @@
 Locked-in 1 MiB M25PE80 Flash layout (4,096 x 256-byte pages):
   0x000000 - 0x0000FF (Page    0):        Stage-1 boot sector
   0x000100 - 0x007EFF (Pages   1..126):   Stage-2 multi-OS boot selector (31.5 KiB)
-  0x007F00 - 0x007FFF (Page  127):        Boot config page (256 B)
+  0x007F00 - 0x007FFF (Page  127):        Boot config page (256 B, "AZ1B")
   0x008000 - 0x07FFFF (Pages 128..2047):  LS-DOS 6.2 partition (480 KiB)
   0x080000 - 0x0BFFFF (Pages 2048..3071): CP/M A: (SPI256K_A, 16 KiB sys + 240 KiB data)
   0x0C0000 - 0x0FFFFF (Pages 3072..4095): CP/M B: (SPI256K_B, 256 KiB data)
@@ -14,6 +14,7 @@ Reuses DriveSpec, CpmFilesystem, and BOOT_MAGIC from cpm_disk.py.
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 from pathlib import Path
 import struct
 import subprocess
@@ -25,6 +26,13 @@ from cpm_disk import BOOT_MAGIC, CpmFilesystem, DriveSpec
 
 PAGE_SIZE = 256
 FLASH_SIZE = 1_048_576          # 1 MiB M25PE80 (4,096 x 256 B pages)
+STAGE2_BASE = 0x000100          # Page 1
+STAGE2_MAX_BYTES = 0x007E00     # 31.5 KiB (Pages 1..126)
+BOOT_CFG_BASE = 0x007F00        # Page 127 (256 B)
+BOOT_CFG_MAGIC = b"AZ1B"
+BOOT_CFG_VERSION = 1
+LSDOS_BASE_PAGE = 128           # 0x008000
+CPM_BASE_PAGE = 2048            # 0x080000
 CPM_PARTITION_BASE = 0x080000   # Upper 512 KiB (Sector 8, Page 2048)
 CPM_PARTITION_SIZE = 524_288    # 512 KiB (2 x 256 KiB drives)
 CPM_SYS_MAX_BYTES = 16_384      # OFF=4 tracks x 32 recs x 128 B = 16 KiB
@@ -40,20 +48,42 @@ ANZ1_DRIVES: Tuple[DriveSpec, ...] = (
 )
 
 
-class Anz1BootPacker:
-    """Packs an Anz1 CP/M 2.2 ELF into 256-byte pages with an EZ80CPM2 header.
+@dataclass(frozen=True)
+class BootConfig:
+    """256-byte Stage-2 Boot Config Page stored at M25PE80 Page 127 (0x007F00)."""
 
-    Header layout at offset 0x0000 of the CP/M partition (256 bytes):
-      +0x00 (8 B): magic      = b"EZ80CPM2"
-      +0x08 (1 B): stub_pages = .text.startup length in 256 B pages
-      +0x09 (1 B): flags      = 0 (reserved)
-      +0x0A (2 B): cpm_pages  = (.text.cpm22 + .text.z80 + .rodata) in 256 B pages
-      +0x0C (4 B): crc32      = CRC-32 of unpadded CP/M payload bytes
-      +0x10 (4 B): stub_load  = 0x010000 (external CS0 SRAM high bank)
-      +0x14 (4 B): cpm_load   = 0x00D400 (external CS0 SRAM low bank)
-      +0x18 (4 B): entry      = 0x010000 (ADL=1 _start)
-      +0x1C..FF:   zero padding
-    """
+    default_os: int = 1                 # 1 = CP/M 2.2, 2 = LS-DOS 6.2
+    timeout_sec: int = 3                # Countdown seconds (0 = wait forever)
+    uart_brg_l: int = 32                # 32 = 38400 @ 19.6608 MHz
+    cpm_base_page: int = CPM_BASE_PAGE  # 2048 (0x080000)
+    lsdos_base_page: int = LSDOS_BASE_PAGE  # 128 (0x008000)
+    lsdos_ipl_pages: int = 1
+    flags: int = 0
+
+    def pack(self) -> bytes:
+        """Serialize to a 256-byte page with 16-bit additive checksum at +0x0E."""
+        page = bytearray(PAGE_SIZE)
+        page[0:4] = BOOT_CFG_MAGIC
+        struct.pack_into(
+            "<BBBBHHBB",
+            page,
+            4,
+            BOOT_CFG_VERSION,
+            self.default_os & 0xFF,
+            self.timeout_sec & 0xFF,
+            self.uart_brg_l & 0xFF,
+            self.cpm_base_page & 0xFFFF,
+            self.lsdos_base_page & 0xFFFF,
+            self.lsdos_ipl_pages & 0xFF,
+            self.flags & 0xFF,
+        )
+        checksum = sum(page[0:14]) & 0xFFFF
+        struct.pack_into("<H", page, 14, checksum)
+        return bytes(page)
+
+
+class Anz1BootPacker:
+    """Packs Anz1 CP/M 2.2 and Stage-2 ELFs for M25PE80 SPI Flash."""
 
     @staticmethod
     def _extract_sections(elf_path: Path, sections: Tuple[str, ...]) -> bytes:
@@ -67,13 +97,24 @@ class Anz1BootPacker:
             return out_bin.read_bytes()
 
     @staticmethod
+    def extract_binary(elf_path: Path) -> bytes:
+        """Extract all loadable sections from an ELF as a flat binary."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_bin = Path(tmpdir) / "full.bin"
+            subprocess.run(
+                ["ez80-elf-objcopy", "-O", "binary", str(elf_path), str(out_bin)],
+                check=True,
+            )
+            return out_bin.read_bytes()
+
+    @staticmethod
     def _pad_pages(data: bytes) -> Tuple[bytes, int]:
         rem = len(data) % PAGE_SIZE
         padded = data if rem == 0 else data + b"\x00" * (PAGE_SIZE - rem)
         return padded, len(padded) // PAGE_SIZE
 
     def pack_elf(self, elf_path: Path) -> bytes:
-        """Return header + stub + CP/M payload padded to 256-byte pages."""
+        """Return 256-byte EZ80CPM2 header + stub + CP/M payload padded to pages."""
         stub_raw = self._extract_sections(elf_path, (".text.startup",))
         cpm_raw = self._extract_sections(elf_path, (".text.cpm22", ".text.z80", ".rodata"))
 
@@ -103,6 +144,25 @@ class Anz1BootPacker:
             )
         return blob
 
+    def pack_stage2(self, elf_path: Path) -> Tuple[bytes, int]:
+        """Extract Stage-2 flat binary, pad to 256 B pages, return (blob, page_count)."""
+        raw = self.extract_binary(elf_path)
+        padded, pages = self._pad_pages(raw)
+        if len(padded) > STAGE2_MAX_BYTES:
+            raise ValueError(
+                f"Stage-2 image ({len(padded)} B) exceeds {STAGE2_MAX_BYTES} B slot"
+            )
+        return padded, pages
+
+    @staticmethod
+    def patch_stage1(stage1_bin: bytes, stage2_pages: int, load_addr: int = STAGE2_BASE) -> bytes:
+        """Patch Stage-1 bootsector header: sector_count (+0x03) and load_addr (+0x05)."""
+        if len(stage1_bin) != PAGE_SIZE:
+            raise ValueError(f"Expected {PAGE_SIZE}-byte Stage-1 boot sector, got {len(stage1_bin)}")
+        patched = bytearray(stage1_bin)
+        struct.pack_into("<HH", patched, 3, stage2_pages & 0xFFFF, load_addr & 0xFFFF)
+        return bytes(patched)
+
 
 class Anz1FlashImageBuilder:
     """Builds 512 KiB CP/M-only or 1 MiB full M25PE80 Flash images for Anz1."""
@@ -124,8 +184,11 @@ class Anz1FlashImageBuilder:
         a_drive_files: Iterable[Path] = (),
         boot_elf: Optional[Path] = None,
         cpm_only: bool = False,
+        stage1_bin: Optional[Path] = None,
+        stage2_elf: Optional[Path] = None,
+        boot_config: Optional[BootConfig] = None,
     ) -> Path:
-        """Write formatted A: and B: slices (and optional EZ80CPM2 boot image)."""
+        """Write formatted A:/B: slices plus optional Stage-1/Stage-2/Config/CP/M."""
         img_size = CPM_PARTITION_SIZE if cpm_only else FLASH_SIZE
         image = bytearray([0xFF] * img_size)
 
@@ -145,11 +208,28 @@ class Anz1FlashImageBuilder:
             start, end = self._drive_byte_range(spec, cpm_only=cpm_only)
             image[start:end] = fs.data
 
+        packer = Anz1BootPacker()
+
         # Overlay packed EZ80CPM2 boot image into A:'s reserved system area (OFF=4).
         if boot_elf is not None and boot_elf.exists():
-            boot_blob = Anz1BootPacker().pack_elf(boot_elf)
+            boot_blob = packer.pack_elf(boot_elf)
             sys_start = 0 if cpm_only else CPM_PARTITION_BASE
             image[sys_start : sys_start + len(boot_blob)] = boot_blob
+
+        if not cpm_only:
+            stage2_pages = 0
+            if stage2_elf is not None and stage2_elf.exists():
+                stage2_blob, stage2_pages = packer.pack_stage2(stage2_elf)
+                image[STAGE2_BASE : STAGE2_BASE + len(stage2_blob)] = stage2_blob
+
+            if stage1_bin is not None and stage1_bin.exists():
+                s1_raw = stage1_bin.read_bytes()
+                if stage2_pages > 0:
+                    s1_raw = packer.patch_stage1(s1_raw, stage2_pages, load_addr=STAGE2_BASE)
+                image[0:PAGE_SIZE] = s1_raw
+
+            if boot_config is not None:
+                image[BOOT_CFG_BASE : BOOT_CFG_BASE + PAGE_SIZE] = boot_config.pack()
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(image)
@@ -213,6 +293,37 @@ def main() -> None:
         help="Anz1 CP/M 2.2 ELF to pack into A:'s 16 KiB system area",
     )
     parser.add_argument(
+        "--stage1-bin",
+        type=Path,
+        default=None,
+        help="Stage-1 256-byte bootsector.bin to place at 0x000000 (patched for Stage-2)",
+    )
+    parser.add_argument(
+        "--stage2-elf",
+        type=Path,
+        default=None,
+        help="Stage-2 multi-OS boot selector ELF to place at 0x000100",
+    )
+    parser.add_argument(
+        "--default-os",
+        type=int,
+        choices=(1, 2),
+        default=1,
+        help="Boot Config default OS: 1=CP/M 2.2, 2=LS-DOS 6.2",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=3,
+        help="Boot Config autoboot timeout in seconds (0=wait forever)",
+    )
+    parser.add_argument(
+        "--uart-brg",
+        type=int,
+        default=32,
+        help="Boot Config UART0 BRG low divisor (32 = 38400 @ 19.6608 MHz)",
+    )
+    parser.add_argument(
         "--put",
         nargs=2,
         metavar=("DRIVE", "FILE"),
@@ -239,11 +350,19 @@ def main() -> None:
     a_files = sorted(
         p for p in args.oem_dir.iterdir() if p.is_file() and p.suffix.upper() in {".COM", ".ASM"}
     )
+    cfg = None if args.cpm_only else BootConfig(
+        default_os=args.default_os,
+        timeout_sec=args.timeout,
+        uart_brg_l=args.uart_brg,
+    )
     out = builder.build(
         args.output,
         a_drive_files=a_files,
         boot_elf=args.boot_elf,
         cpm_only=args.cpm_only,
+        stage1_bin=args.stage1_bin,
+        stage2_elf=args.stage2_elf,
+        boot_config=cfg,
     )
     print(f"Built {out} ({out.stat().st_size // 1024} KiB) with {len(a_files)} files on A:")
 
