@@ -44,3 +44,8 @@ pio device monitor -b 115200
 ```
 
 See [doc/user-guide.md](doc/user-guide.md) for hardware wiring, memory map, DPB customization, and troubleshooting.
+
+---
+
+### Credit where Credit is Due:
+The code for this application was developed with [Google Antigravity](https://antigravity.google/).  _Thank you!_
